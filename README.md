@@ -1,128 +1,77 @@
-# QMTRY — **Stars Dataset Builder** (HEDIS® + Part D) 🚀
+# Stars Dataset Builder (Part D adherence + SUPD)
 
-**Goal:** generate an **audit‑ready Stars dataset** from claims, eligibility, and pharmacy inputs—producing:
-- `output_demo/measure_member_results.csv` *(member‑level flags and scores)*
-- `output_demo/measure_contract_rollup.csv` *(contract‑level rollups)*
+[![tests](https://github.com/dallen91801/QMTRY-Stars-Dataset-Builder/actions/workflows/tests.yml/badge.svg)](https://github.com/dallen91801/QMTRY-Stars-Dataset-Builder/actions/workflows/tests.yml)
 
-> Built for demos with synthetic data; production‑ready patterns (dbt + Great Expectations + Streamlit).
+Builds member-level and contract-level results for two CMS Part D Star Ratings measures from eligibility and pharmacy claims, and writes run evidence for audit traceability. All data is synthetic; no PHI.
 
----
+| Measure | What it means | Logic in this repo (simplified) |
+|---|---|---|
+| **PDC adherence** (diabetes meds, statins) | Share of days a member had medication on hand | Members with ≥ 2 fills on different dates. Window = first fill (index date) to period end. Covered days ÷ window days. Adherent if PDC ≥ 80%. |
+| **SUPD**: Statin Use in Persons with Diabetes | Members with diabetes who also fill a statin | Denominator: ≥ 2 diabetes-medication fills. Numerator: denominator members with ≥ 1 statin fill. |
 
-## What’s inside the dataset
-- **HEDIS basics** (e.g., CBP blood pressure control †) and **Part D** metrics (e.g., **PDC adherence** and **SUPD**).
-- **Value set mapping** (ICD/CPT/LOINC/NDC) via `/value_sets/`.
-- **ECDS/FHIR‑ready** exchange stubs (DEQM bundle scaffolds) to support NCQA’s digital transition.
-- **Evidence Bundle** with run metadata to support CMS audit traceability.
+Contract rates are calculated over each measure's own denominator, not over all enrolled members.
 
-† See *CITATIONS.md* for public references to NCQA/CMS/PQA sources you must consult for official specs.
+> **Illustrative only.** Official specifications come from PQA (PDC) and CMS (Star Ratings technical notes); see [CITATIONS.md](CITATIONS.md). Not implemented here: shifting overlapping supply forward, inpatient-stay and hospice/ESRD exclusions, continuous-enrollment rules, and NDC value-set mapping.
 
----
+## Quickstart
 
-## Quickstart (demo data)
 ```bash
-# 1) Create and activate a virtual env
-python -m venv .venv && source .venv/bin/activate
-
-# 2) Install
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-# 3) Build demo outputs from sample CSVs (synthetic)
-python scripts/build_stars_dataset.py --start 2024-01-01 --end 2024-12-31
-
-# 4) View the demo dashboard
-streamlit run streamlit/app.py
-```
-Outputs land in `output_demo/` and include a tiny sample of **PDC** and **SUPD** results.
-
----
-
-## Repository layout
-```
-.
-├── README.md
-├── CITATIONS.md
-├── Makefile
-├── requirements.txt
-├── configs/
-│   └── stars.yml
-├── data_demo/                  # tiny synthetic inputs
-│   ├── eligibility.csv
-│   └── pharmacy_claims.csv
-├── dbt/                        # placeholder dbt project (DuckDB)
-│   ├── dbt_project.yml
-│   └── models/stars/schema.yml
-├── evidence/
-│   └── RUN_2025-08-26.json        # run metadata (auto‑generated)
-├── output_demo/
-│   ├── measure_member_results.csv
-│   └── measure_contract_rollup.csv
-├── scripts/
-│   └── build_stars_dataset.py  # demo PDC + SUPD logic
-├── streamlit/
-│   └── app.py                  # lightweight demo dashboard
-├── tests/
-│   └── test_demo_data.md
-└── value_sets/
-    ├── pqa_supd_ndc_example.csv
-    └── drug_classes_example.csv
+make build      # writes output_demo/*.csv and evidence/RUN_<date>.json
+make test       # 7 unit tests with hand-calculated expected values
+make app        # Streamlit dashboard
 ```
 
----
-
-## Architecture (high level)
+## Flow
 
 ```mermaid
 flowchart LR
-    A[Claims + Eligibility + Rx] --> B[Standardize & Map 
- (/value_sets)]
-    B --> C[Measure Calc 
- (PDC, SUPD, CBP*)]
-    C --> D[Member Results CSV]
-    D --> E[Contract Rollup CSV]
-    C --> F[Great Expectations 
- Data Quality Checks]
-    D --> G[Evidence Bundle]
-    D --> H[Streamlit Dashboard]
+    A["Eligibility CSV"] --> C["Measure calculation<br/>PDC, SUPD"]
+    B["Pharmacy claims CSV"] --> C
+    C --> D["Member results CSV"]
+    C --> E["Contract rollup CSV"]
+    C --> F["Evidence JSON<br/>inputs, row counts, window, code hash"]
+    D --> G["Streamlit dashboard"]
+    E --> G
 ```
-*CBP and other HEDIS examples shown as placeholders; see NCQA for official specs.
 
----
+## Demo results (2024 measurement year)
 
-## Data contracts (demo)
-Minimal columns expected for the **pharmacy_claims.csv** demo:
-- `member_id`, `fill_date` (YYYY‑MM‑DD), `days_supply` (int), `drug_class` (e.g., `statin`, `diabetes`)
+| Contract | Members | Diabetes PDC eligible | Diabetes adherence | Statin PDC eligible | Statin adherence | SUPD denominator | SUPD rate |
+|---|---|---|---|---|---|---|---|
+| H1234 | 4 | 3 | 33.3% | 1 | 100% | 3 | 100% |
+| H5678 | 1 | 1 | 0% | 1 | 0% | 1 | 100% |
 
-Minimal columns for **eligibility.csv**:
-- `member_id`, `contract_id`, `dob` (YYYY‑MM‑DD), `gender`, `effective_date`, `term_date` (YYYY‑MM‑DD or blank)
+## Testing
 
-See `scripts/build_stars_dataset.py` for the small PDC/SUPD implementation used in the demo.
+`tests/test_measures.py` checks the measure rules against small, hand-calculated cases: the PDC window starting at the first fill, the two-fill eligibility rule, overlapping supply, the 80% threshold, SUPD denominator and numerator, and contract rates excluding members outside the denominator. It also confirms the committed demo outputs match a fresh build. Tests run in GitHub Actions on every push.
 
----
+## Data contracts
 
-## Digital quality & interoperability
-- **ECDS** is the NCQA path for digital HEDIS reporting; this repo includes **DEQM/FHIR** placeholder bundles you can extend to exchange measure results with providers and registries.
-- Start with `/configs/stars.yml` to map your source systems; expand `/dbt` models for production pipelines.
+- `pharmacy_claims.csv`: `member_id`, `fill_date` (YYYY-MM-DD), `days_supply` (int), `drug_class` (`diabetes` or `statin`)
+- `eligibility.csv`: `member_id`, `contract_id`, `dob`, `gender`, `effective_date`, `term_date`
 
----
+## Repository layout
 
-## Evidence & governance
-Each run writes an **evidence JSON** to `/evidence/` (inputs, row counts, time window, code hash). Add your Great Expectations validation results and attach to release artifacts for audit reviews.
-
----
+```
+scripts/build_stars_dataset.py   measure logic and CLI
+tests/test_measures.py           unit tests
+data_demo/                       synthetic inputs
+output_demo/                     committed demo outputs
+evidence/                        run metadata JSON
+value_sets/                      example NDC lists (not yet wired in)
+dbt/                             placeholder dbt project (not yet used)
+streamlit/app.py                 dashboard
+```
 
 ## Roadmap
-- Add: CBP (Controlling High Blood Pressure) demo with synthetic vitals
-- Add: Home‑grown **value set loader** for ICD/CPT/LOINC/NDC
-- Add: FHIR **DEQM** export for selected measures
-- Add: dbt models + snapshots + lineage doc site
 
----
-
-## Disclaimers
-- **No PHI**. This repo uses synthetic demo data only.
-- **Measure logic here is illustrative only**. Always implement **official specifications** from NCQA (HEDIS), CMS (Star Ratings), and PQA (Part D).
-
----
+- Map NDC value sets to drug classes instead of a `drug_class` column
+- PQA supply shifting, enrollment and exclusion rules
+- CBP (Controlling High Blood Pressure) with synthetic vitals
+- Move measure logic into dbt models with tests
 
 ## License
-MIT (see `LICENSE` in your fork).
+
+MIT. See [LICENSE](LICENSE).
