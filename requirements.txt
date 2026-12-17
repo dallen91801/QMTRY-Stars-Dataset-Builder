@@ -5,3 +5,4 @@ plotly>=5.22
 dbt-core>=1.8
 dbt-duckdb>=1.8
 great-expectations>=0.18
+pytest>=8

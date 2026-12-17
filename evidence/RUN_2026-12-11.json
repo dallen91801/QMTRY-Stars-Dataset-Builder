@@ -6,9 +6,9 @@
     "pharmacy_claims": "data_demo/pharmacy_claims.csv"
   },
   "rows": {
-    "member_results": 3,
-    "contract_rollup": 1
+    "member_results": 5,
+    "contract_rollup": 2
   },
-  "code_hash": "871c3788c3cd9bc3",
-  "timestamp": "2025-08-26T20:28:26.765596Z"
+  "code_hash": "1146e254775ff68a",
+  "timestamp": "2026-12-11T18:18:14.925010Z"
 }
